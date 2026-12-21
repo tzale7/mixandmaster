@@ -12,7 +12,7 @@ button,select{font:inherit;color:inherit}
 .top{position:relative;display:flex;justify-content:space-between;align-items:baseline;gap:16px;max-width:960px;margin:0 auto;padding:22px 20px}
 .brand{font-size:1.15rem;text-decoration:none}
 .by,footer{font-size:.85rem;color:var(--mute)}
-.by,footer a{text-decoration:none}.by:hover,footer a:hover{color:var(--g)}
+
 main{position:relative;max-width:960px;margin:0 auto;padding:0 20px}
 footer{position:relative;max-width:960px;margin:56px auto 0;padding:20px;border-top:1px solid var(--line)}
 
