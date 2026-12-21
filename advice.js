@@ -271,6 +271,7 @@ function verdict(s, o, mix) {
   if (!real && s < 90) return mix ? 'Solid mix. The smaller things below are what is left.' : 'Solid, and good enough to release. The smaller things below are what is left.';
   if (!real) return mix ? 'This is ready to send to mastering.' : 'This is ready to release. Anything below is polish.';
   if (s >= 90) return `Sounds professional. Fix ${n} and it is done.`;
+  if (s >= 86) return `Strong. Tighten up ${n} and it is there.`;
   if (s >= 80) return `Close. ${real === 1 ? 'One thing stands' : `${real} things stand`} between this and a pro release.`;
   if (s >= 70) return `Good bones, but ${n} will give it away as unfinished.`;
   return `Not ready yet. Start with the first fix below. It matters most.`;
