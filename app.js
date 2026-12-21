@@ -77,8 +77,8 @@ function show(fresh) {
 
   const main = j.issues.filter((x, i) => x.sev >= 8 && i < 5), rest = j.issues.filter(x => !main.includes(x));
   $('fixes').replaceChildren(...main.map(card));
-  if (!main.length) { const p = el('p', 'none', 'Nothing here needs fixing. Every measurement is where it should be, so trust your ears from here.'); $('fixes').append(p); }
-  $('fixH').textContent = main.length ? 'Fix these first' : 'Nothing to fix';
+  if (!main.length) { const p = el('p', 'none', rest.length ? 'No big problems. The smaller things below are polish, so trust your ears on them.' : 'Nothing here needs fixing. Trust your ears from here.'); $('fixes').append(p); }
+  $('fixH').textContent = main.length ? 'Fix these first' : 'No big problems';
   $('moreBox').hidden = !rest.length; $('moreBox').open = false;
   $('moreSum').textContent = main.length ? `${rest.length} smaller thing${rest.length > 1 ? 's' : ''}` : `${rest.length} optional idea${rest.length > 1 ? 's' : ''}`;
   $('more').replaceChildren(...rest.map(card)); $('more').style.counterReset = `f ${main.length}`;

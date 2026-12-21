@@ -83,6 +83,10 @@ const LOW = {
 };
 const GOODTONE = 'Tone sits where similar songs sit. No frequency area is sticking out.';
 
+// One smooth scale: the closer to (or past) the ceiling, the more it costs. Loud masters start paying at -2 dB, quieter ones at -1.
+// Past 0 dB the slope eases, and overs in an MP3 or M4A count less because the encoder adds some of them.
+const tpCost = r => { const k = r.lufs > -14 ? 2 : 1, c = clamp((Math.min(r.tp, 0) + k) * 11, 0, 40) + Math.max(0, r.tp) * 6, safe = (k - 1) * 11; return Math.min(40, r.lossless || c < safe ? c : safe + (c - safe) * .4); };
+
 /* ---------- the judge ---------- */
 export function judge(r, { type = 'master', genre = 'rap' } = {}, TARGETS) {
   const G = GENRES[genre], T = TARGETS[G.tone], isMix = type === 'mix', w = windows(r), F = features(r), out = [], good = [], dur = r.dur;
@@ -122,7 +126,7 @@ export function judge(r, { type = 'master', genre = 'rap' } = {}, TARGETS) {
     add({
       id: (up ? 'hi-' : 'lo-') + k, cat, title: up && over <= .75 ? D[0].replace('too loud', 'a little loud').replace('too heavy', 'a little heavy') : D[0], what: D[1] + why, fix: fill(D[2]), where, ranges: through ? [] : rs, through,
       num: `${f1(d)} dB ${up ? 'above' : 'below'} the typical level${beyond > .1 ? `, ${up ? 'louder' : 'quieter'} than ${refText}` : ''}`,
-      sure: beyond > .1 && T.n >= 5 ? 2 : 1, src: 'measured', solo: [REGIONS[k][0] * .85, REGIONS[k][1] * 1.2],
+      sure: beyond > .1 && T.n >= 5 && cat === 'harsh' ? 2 : 1, src: 'measured', solo: [REGIONS[k][0] * .85, REGIONS[k][1] * 1.2],
       sev: clamp(Math.max(0, up ? over : under) * 8 + (beyond > 0 ? 14 : 4) + (k === 'sizz' && up ? 4 : 0), 5, 38)
     });
   });
@@ -130,16 +134,23 @@ export function judge(r, { type = 'master', genre = 'rap' } = {}, TARGETS) {
   for (const [a, b] of [['lo-sizz', 'lo-air'], ['hi-warm', 'hi-box'], ['lo-warm', 'lo-box'], ['hi-sizz', 'hi-bite'], ['hi-sizz', 'hi-air'], ['lo-sub', 'lo-bass']]) {
     const x = out.find(o => o.id === a), y = out.find(o => o.id === b); if (x && y) out.splice(out.indexOf(x.sev >= y.sev ? y : x), 1);
   }
-  // The reference packs are small and style varies a lot, so tone can only cost a song so much.
-  cats.tone = Math.max(cats.tone, 60);
+
+
+  /* closeness: full marks only when the whole balance sits near the middle of the references */
+  { const z = RK.map((k, i) => { const [, a, m, b] = T.reg[i]; return (F.reg[i] - m) / Math.max(2.5, F.reg[i] > m ? b - m : m - a); }).slice(2);
+    hit('tone', clamp((Math.sqrt(z.reduce((a, x) => a + x * x, 0) / z.length) - .5) * 14, 0, 14)); }
 
   /* short harsh spikes */
   const hmx = T.harsh[4], hd = r.harshP99 - T.harsh[2]; // keep a smooth slope so small improvements show in the score
   hit('harsh', clamp((hd - .5) * 5, 0, 40));
+  { const i = RK.indexOf('sizz'); hit('harsh', clamp((F.reg[i] - T.reg[i][2]) * 4, 0, 16)); } // brighter than typical costs a little even before it is a problem
   if (r.harshP99 > hmx + .75 && !out.some(o => o.id === 'hi-sizz' || o.id === 'hi-bite')) {
     const rs = clipR(ranges(r.harshTimes.map(t => Math.floor(t)), 1, 1), dur);
     add({ id: 'spikes', cat: 'harsh', title: 'Quick harsh spikes', what: 'The overall brightness is fine, but certain hits jump out for a split second. Usually it is an S sound, a clap or a crash.', fix: 'Put a de-esser or dynamic EQ on 5 to 8 kHz so it only grabs those hits. Start with 3 dB of reduction.', where: say(rs), ranges: biggest(rs).slice(0, 6), num: `Sharpest hits are ${f1(r.harshP99 - hmx)} dB above the sharpest reference`, sure: 2, src: 'measured', solo: [4000, 9000], sev: 16 });
   }
+
+  // Style varies and the reference packs are small, so tone can only cost a song so much. The label says how sure it is.
+  cats.tone = Math.max(cats.tone, 74);
 
   /* a section that sticks out even though the average is fine */
   for (const k of ['warm', 'box', 'pres', 'bite', 'sizz']) {
@@ -168,11 +179,14 @@ export function judge(r, { type = 'master', genre = 'rap' } = {}, TARGETS) {
     else if (r.tp <= -1) good.push(`Peaks at ${f1(r.tp)} dB, so there is room left for mastering.`);
   } else if (r.tp > .05) {
     const dbl = out.some(o => o.id === 'clip') ? .5 : 1; // same cause as the clipping, so do not punish twice
-    hit('peaks', clamp(8 + r.tp * 6, 8, 35) * dbl);
+    hit('peaks', tpCost(r) * dbl);
     const ts = [...r.tpSec].map((v, t) => [v, t]).filter(x => x[0] > 1), rs = clipR(ranges(ts.map(x => x[1]), 1, 2), dur), thr = ts.length > dur * .6;
     add({ id: 'tp', cat: 'peaks', title: 'Peaks go over the limit', what: 'Between the samples, the real wave goes past 0 dB. It can crackle on some speakers, and more so after streaming services compress it.' + lossyNote, fix: 'Set your limiter ceiling to -1.0 dB, turn on true peak mode, and export again.', where: thr ? 'All the way through' : say(rs), ranges: thr ? [] : biggest(rs).slice(0, 12), through: thr, num: `True peak ${f1(r.tp)} dBTP. The usual safe limit is -1.0. Plenty of loud releases go over it.`, sure: 3, src: 'convention', sev: clamp(16 + r.tp * 7, 16, 45) * (r.lossless ? 1 : .6) * dbl });
+  } else if (r.lufs > -14 && r.tp > -1.5) {
+    // Loud masters overshoot more when they are turned into streaming files, so they need more headroom.
+    hit('peaks', tpCost(r)); add({ id: 'tp', cat: 'peaks', title: 'Peaks sit close to the limit for a song this loud', what: 'Streaming services shrink your file, and loud songs can jump 1 to 3 dB past the ceiling when that happens. You may never hear it, but it can add a little crackle.' + lossyNote, fix: 'Lower your limiter ceiling to between -1.5 and -2 dB with true peak mode on. The song will only be about 1 dB quieter.', where: 'Whole file', ranges: [], num: `True peak ${f1(r.tp)} dBTP at ${f1(r.lufs)} LUFS. Common advice is -2 when a master is louder than -14.`, sure: 2, src: 'convention', sev: 9 });
   } else if (r.tp > -.6) {
-    hit('peaks', 4); add({ id: 'tp', cat: 'peaks', title: 'Peaks sit very close to the limit', what: 'It is legal, but streaming services shrink your file and that can nudge peaks over.' + lossyNote, fix: 'Lower your limiter ceiling to -1.0 dB with true peak mode on. You will not hear the difference.', where: 'Whole file', ranges: [], num: `True peak ${f1(r.tp)} dBTP`, sure: 2, src: 'convention', sev: 6 });
+    hit('peaks', tpCost(r)); add({ id: 'tp', cat: 'peaks', title: 'Peaks sit very close to the limit', what: 'It is legal, but streaming services shrink your file and that can nudge peaks over.' + lossyNote, fix: 'Lower your limiter ceiling to -1.0 dB with true peak mode on. You will not hear the difference.', where: 'Whole file', ranges: [], num: `True peak ${f1(r.tp)} dBTP`, sure: 2, src: 'convention', sev: 6 });
   } else good.push(`Peaks are under control at ${f1(r.tp)} dBTP, safe for streaming.`);
 
   /* loudness (masters only) */
@@ -189,14 +203,19 @@ export function judge(r, { type = 'master', genre = 'rap' } = {}, TARGETS) {
 
   /* dynamics */
   const pl = G.punch + (isMix ? 2.5 : 0);
+  hit('dyn', clamp((pl + 3 - F.punch) * 4, 0, 12) + (dur > 60 ? clamp((4 - r.lra) * 3, 0, 8) : 0)); // full marks need real punch and some movement between sections
   if (F.punch < pl) {
     const d = pl - F.punch; hit('dyn', clamp(d * 11 + 4, 0, 75));
     if (d > .4) add(isMix ? { id: 'squash', cat: 'dyn', title: 'Something is already squashing the mix', what: 'The peaks and the average level are very close together. That usually means a limiter or heavy compressor is still on the mix bus.', fix: 'Bypass the limiter on the master channel before you export. Keep light glue compression if it is part of the sound.', where: 'Whole song', ranges: [], num: `Peaks sit only ${f1(F.punch)} dB above the average`, sure: 2, src: 'convention', sev: clamp(12 + d * 5, 12, 40) }
       : { id: 'squash', cat: 'dyn', title: 'The drums are losing their punch', what: 'The peaks are pressed down so close to the average that kicks and snares stop jumping out.', fix: `Ease the limiter back ${Math.max(1, Math.round(d))} to ${Math.max(1, Math.round(d)) + 1} dB, or clip only the drums a little before the limiter so it works less.`, where: 'Whole song', ranges: [], num: `Peaks sit ${f1(F.punch)} dB above the average. Under ${pl} usually sounds flat.`, sure: 2, src: 'convention', sev: clamp(10 + d * 6, 10, 45) });
   } else good.push(isMix ? 'The mix still has its punch. Nothing is over-compressed.' : 'The drums still have punch. It is not over-limited.');
-  if (dur > 60 && r.lra < Math.min(2.2, T.lra[0])) { hit('dyn', 4); add({ id: 'flat', cat: 'dyn', title: 'Every section is the same volume', what: 'Verse, hook and bridge all hit equally hard, so the hook does not feel like a lift. That can be a choice, and it is common in loud rap.', fix: 'Try pulling the verses down 1 dB, or drop the kick or bass for one bar before each hook.', where: 'Whole song', ranges: [], num: `Loudness range ${f1(r.lra)} LU`, sure: 1, src: 'measured', sev: 5 }); }
+  if (dur > 60 && r.lra < Math.min(2.2, T.lra[0])) { add({ id: 'flat', cat: 'dyn', title: 'Every section is the same volume', what: 'Verse, hook and bridge all hit equally hard, so the hook does not feel like a lift. That can be a choice, and it is common in loud rap.', fix: 'Try pulling the verses down 1 dB, or drop the kick or bass for one bar before each hook.', where: 'Whole song', ranges: [], num: `Loudness range ${f1(r.lra)} LU`, sure: 1, src: 'measured', sev: 5 }); }
 
   /* low end phase and stereo */
+  const pwr = r.curve.map(pw), lowShare = 100 * pwr.reduce((a, v, b) => a + (BANDS[b] <= 100 ? v : BANDS[b] === 125 ? v * .4 : 0), 0) / pwr.reduce((a, v) => a + v, 0);
+  const lowFlag = out.some(o => o.id === 'hi-sub' || o.id === 'hi-bass'); // already charged for, so do not charge twice
+  if (!lowFlag) hit('low', clamp((lowShare - 68) * 1.5, 0, 18));
+  if (lowShare > 74 && !lowFlag) add({ id: 'lowshare', cat: 'low', title: 'The low end takes up most of the song', what: 'Most of the energy is in the 808 and kick. That is normal for bass-heavy rap, but it eats headroom and small speakers will not play it.', fix: 'Check it on a phone and in a car. If the hook feels small, turn the 808 down 1 dB, or add light saturation so it can be heard on small speakers.', where: 'Whole song', ranges: [], num: `${Math.round(lowShare)}% of the energy is below 120 Hz. Over about 74% is heavy for most released music.`, sure: 1, src: 'convention', solo: [25, 120], sev: 7 });
   const bassy = F.reg[1] > -20 || F.reg[0] > -20;
   if (r.mono) { hit('stereo', 35); add({ id: 'mono', cat: 'stereo', title: 'This file is mono', what: 'Both speakers play exactly the same thing. If your song has any stereo width, it got lost in the export.', fix: 'Check that your export is set to stereo. If you mixed in mono, pan doubles, hats and pads left and right, and keep the kick, bass and lead vocal in the center.', where: 'Whole file', ranges: [], num: '1 channel', sure: 3, src: 'direct', sev: 34 }); }
   else {
@@ -210,7 +229,8 @@ export function judge(r, { type = 'master', genre = 'rap' } = {}, TARGETS) {
       if (neg.length) { hit('stereo', 8); add({ id: 'phase', cat: 'stereo', title: 'One part is out of phase', what: 'In this spot left and right work against each other, so part of the sound drops out in mono.', fix: 'Check the wide sounds that play here in mono. Turn down the widener or narrow that track.', where: say(neg), ranges: neg, num: 'Left and right are opposite here', sure: 1, src: 'direct', sev: 9 }); }
       else good.push('It holds together in mono, so phones and small speakers will play everything.');
     }
-    if (r.sideMid < -27 && genre !== 'classic') { hit('stereo', 12); add({ id: 'narrow', cat: 'stereo', title: 'Very narrow stereo', what: 'Almost everything sits in the middle, so it can feel small on headphones.', fix: 'Pan doubles, ad-libs, hats or pads left and right. Keep the lead vocal, kick and bass in the center.', where: 'Whole song', ranges: [], num: `The sides are ${f1(-r.sideMid)} dB below the center`, sure: 1, src: 'measured', sev: 12 }); }
+    hit('stereo', clamp((-15 - r.sideMid) * 2.6, 0, genre === 'classic' ? 8 : 26));
+    if (r.sideMid < -19 && genre !== 'classic') { const vn = r.sideMid < -27; add({ id: 'narrow', cat: 'stereo', title: vn ? 'Very narrow stereo' : 'The stereo image is narrow', what: 'Almost everything sits in the middle, so it can feel small on headphones. Plenty of rap is mixed this way on purpose.', fix: 'Pan doubles, ad-libs, hats or pads left and right. Keep the lead vocal, kick and bass in the center.', where: 'Whole song', ranges: [], num: `About ${(100 / (1 + 10 ** (-r.sideMid / 10))).toFixed(1)}% of the energy is in the sides`, sure: 1, src: 'direct', sev: vn ? 12 : 7 }); }
     if (Math.abs(r.balance) > 1.2) { const s = r.balance > 0 ? 'left' : 'right'; hit('stereo', clamp(Math.abs(r.balance) * 6, 6, 40)); add({ id: 'balance', cat: 'stereo', title: `It leans to the ${s}`, what: `The ${s} side is louder, so the song feels off center on headphones.`, fix: `Find what is panned ${s} and move something of equal weight to the other side, or turn it down 1 to 2 dB.`, where: 'Whole song', ranges: [], num: `${f1(Math.abs(r.balance))} dB louder on the ${s}`, sure: Math.abs(r.balance) > 2.5 ? 3 : 1, src: 'direct', sev: clamp(Math.abs(r.balance) * 7, 6, 40) }); }
   }
 
@@ -232,11 +252,14 @@ export function judge(r, { type = 'master', genre = 'rap' } = {}, TARGETS) {
   /* grade */
   const W = isMix ? { peaks: 20, dyn: 14, tone: 26, harsh: 14, low: 14, stereo: 9, edges: 3 } : { loud: 12, peaks: 18, dyn: 13, tone: 21, harsh: 13, low: 11, stereo: 8, edges: 4 };
   let s = 0, ws = 0; for (const k in W) { s += W[k] * cats[k]; ws += W[k]; } let score = s / ws;
-  // One broken thing ruins a song, so the weakest important category drags the grade.
-  const worst = Math.min(...Object.keys(W).filter(k => k !== 'edges').map(k => cats[k])); if (worst < 70) score -= (70 - worst) * .2;
-  if (cats.peaks < 50) score -= (50 - cats.peaks) * .3;
-  if (out.some(o => o.sev >= 8)) score = Math.min(score, 96); // A+ means nothing real left to fix
-  score -= .1 * out.filter(o => o.sev >= 10 && !['clip', 'tp', 'quiet'].includes(o.id)).reduce((a, o) => a + o.sev * (o.src === 'measured' ? .6 : 1), 0);
+  // The weakest areas count twice: once in the average, once here. A top grade needs every area to be strong.
+  const weak = Object.keys(W).filter(k => k !== 'edges').map(k => cats[k]).sort((a, b) => a - b), worst = weak[0];
+  score = .6 * score + .4 * (weak[0] + weak[1] + weak[2]) / 3;
+  score -= 4 * (1 - Math.exp((score - 100) / 6)); // the last few points are the hardest to earn
+  if (worst < 60) score -= (60 - worst) * .15;
+  if (cats.peaks < 40) score -= (40 - cats.peaks) * .4; // hard clipping cannot be undone later
+  score -= .06 * out.filter(o => o.sev >= 10 && !['clip', 'tp', 'quiet'].includes(o.id)).reduce((a, o) => a + o.sev * (o.src === 'measured' ? .6 : 1), 0);
+  if (worst < 90 || out.some(o => o.sev >= 8)) score = Math.min(score, 96);
   score = clamp(Math.round(score), 0, 100);
   out.sort((a, b) => b.sev - a.sev);
   const NAMES = { loud: 'Loudness', peaks: isMix ? 'Headroom' : 'Peaks', dyn: 'Punch', tone: 'Tone', harsh: 'Smoothness', low: 'Low end', stereo: 'Stereo', edges: 'File' };
@@ -245,6 +268,7 @@ export function judge(r, { type = 'master', genre = 'rap' } = {}, TARGETS) {
 export const letter = s => s >= 97 ? 'A+' : s >= 93 ? 'A' : s >= 89.5 ? 'A-' : s >= 86.5 ? 'B+' : s >= 82.5 ? 'B' : s >= 79.5 ? 'B-' : s >= 76.5 ? 'C+' : s >= 72.5 ? 'C' : s >= 69.5 ? 'C-' : s >= 60 ? 'D' : 'F';
 function verdict(s, o, mix) {
   const real = Math.min(5, o.filter(x => x.sev >= 8).length), n = real === 1 ? 'one thing' : `${real} things`;
+  if (!real && s < 90) return mix ? 'Solid mix. The smaller things below are what is left.' : 'Solid, and good enough to release. The smaller things below are what is left.';
   if (!real) return mix ? 'This is ready to send to mastering.' : 'This is ready to release. Anything below is polish.';
   if (s >= 90) return `Sounds professional. Fix ${n} and it is done.`;
   if (s >= 80) return `Close. ${real === 1 ? 'One thing stands' : `${real} things stand`} between this and a pro release.`;
