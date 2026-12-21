@@ -1,0 +1,106 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; connect-src 'none'; media-src blob:; img-src 'self' data:; worker-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'">
+<title>Mix &amp; Master Check: grade your song free</title>
+<meta name="description" content="Drop in a song, get a grade and the exact fixes that make it sound professional. Free, and your song never leaves your device.">
+<meta name="theme-color" content="#000000">
+<link rel="canonical" href="https://mixandmaster.anydoma.in/">
+<meta property="og:title" content="Is your song ready?">
+<meta property="og:description" content="Drop in a song. Get a grade and the exact fixes. Free, and it never leaves your device.">
+<meta property="og:image" content="https://mixandmaster.anydoma.in/og.png">
+<meta property="og:url" content="https://mixandmaster.anydoma.in/">
+<meta property="og:type" content="website">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="preload" href="Cache-Regular_v2.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<canvas id="rain" aria-hidden="true"></canvas>
+<header class="top"><a class="brand" href="./">MIX &amp; MASTER</a><a class="by" href="https://anydomain.net" rel="noopener">by AnyDoma.in</a></header>
+
+<main>
+  <section id="start">
+    <h1>Is your song ready?</h1>
+    <p class="lede">Drop it in. Get a grade and the exact fixes that make it sound professional.</p>
+
+    <div class="setup">
+      <fieldset class="seg" id="type"><legend>What is it?</legend>
+        <label><input type="radio" name="type" value="mix"><span>A mix<small>not mastered yet</small></span></label>
+        <label><input type="radio" name="type" value="master" checked><span>A master<small>ready to release</small></span></label>
+      </fieldset>
+      <label class="sel">Genre<select id="genre"></select></label>
+    </div>
+
+    <label class="drop" id="drop">
+      <input type="file" id="file" accept="audio/*,.wav,.mp3,.m4a,.flac,.aif,.aiff">
+      <b>Drop your song here</b>
+      <span>or tap to pick a file. WAV, MP3, M4A, FLAC or AIFF</span>
+    </label>
+    <p class="err" id="err" role="alert" hidden></p>
+    <p class="priv">Your song never leaves your device. All the listening happens right here in your browser, so there is no upload and no account.</p>
+  </section>
+
+  <section id="busy" hidden aria-live="polite">
+    <h2 id="busyName"></h2>
+    <div class="bar"><i id="barFill"></i></div>
+    <p id="busyStep">Opening the file</p>
+  </section>
+
+  <section id="result" hidden>
+    <div class="gradebox">
+      <div class="grade" id="grade"></div>
+      <div class="gtext">
+        <p class="fname" id="fname"></p>
+        <h2 id="verdict" tabindex="-1"></h2>
+        <p class="delta" id="delta" hidden></p>
+        <div class="setup small">
+          <label class="sel">Graded as<select id="type2"><option value="mix">Mix</option><option value="master">Master</option></select></label>
+          <label class="sel">Genre<select id="genre2"></select></label>
+        </div>
+      </div>
+    </div>
+    <ul class="cats" id="cats"></ul>
+    <dl class="nums" id="nums"></dl>
+
+    <h2 class="h" id="fixH">Fix these first</h2>
+    <ol class="fixes" id="fixes"></ol>
+    <details class="more" id="moreBox" hidden><summary id="moreSum"></summary><ol class="fixes" id="more"></ol></details>
+
+    <h2 class="h">Already good</h2>
+    <ul class="good" id="good"></ul>
+
+    <h2 class="h">Your tone against the target</h2>
+    <p class="note" id="toneNote"></p>
+    <figure class="chart"><div id="tone"></div><figcaption id="toneKey"></figcaption></figure>
+    <details class="more"><summary>See the numbers</summary><div class="tblw"><table id="toneTbl"></table></div></details>
+
+    <h2 class="h">What streaming will do to it</h2>
+    <div id="stream"></div>
+
+    <div class="acts"><button class="btn go" id="again">Check another version</button><button class="btn" id="copy">Copy the report</button></div>
+  </section>
+
+  <section class="about" id="about">
+    <h2 class="h">How the grade works</h2>
+    <p>It measures your file the way mastering engineers do: loudness, peaks, clipping, punch, tone in 29 bands, stereo, and how it survives in mono. Then it checks every few seconds of the song, so the advice can point at a spot.</p>
+    <p id="honest"></p>
+    <p>Each fix says how sure it is. <b>Sure</b> means it was measured directly and the number speaks for itself. <b>Likely</b> means it stands out from the targets. <b>Use your ears</b> means it could be a choice you made. A computer cannot hear taste, so if a fix makes the song worse, skip it.</p>
+  </section>
+</main>
+<footer><a href="https://anydomain.net" rel="noopener">by AnyDoma.in</a></footer>
+
+<div class="player" id="player" hidden>
+  <button id="play" aria-label="Play"></button>
+  <canvas id="wave" role="slider" tabindex="0" aria-label="Song position" aria-valuemin="0"></canvas>
+  <span id="time">0:00</span>
+  <button id="solo" hidden aria-pressed="false">Solo problem</button>
+</div>
+<div class="toast" id="toast" role="status"></div>
+<noscript><p class="err">This page needs JavaScript to listen to your song.</p></noscript>
+<script type="module" src="app.js"></script>
+</body>
+</html>
